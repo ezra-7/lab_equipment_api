@@ -1,0 +1,644 @@
+================================================================================
+                   LAB EQUIPMENT API - CURL TESTS & RESPONSES
+================================================================================
+
+START THE SERVER:
+  bin/rails server
+
+================================================================================
+                            TASK 1: DATA MODEL
+================================================================================
+
+Verify migrations run successfully:
+  bin/rails db:migrate
+
+Verify db/schema.rb has correct structure:
+  cat db/schema.rb
+
+Verify in console:
+  bin/rails console
+
+> Equipment.new(name: "", status: "broken").valid?
+  => false
+  # Errors: Name can't be blank, Name must contain at least one letter,
+  #          Serial number can't be blank, Serial number is invalid,
+  #          Status broken is not a valid status, Category must exist
+
+> MaintenanceRecord.new(description: "", performed_at: 1.week.from_now).valid?
+  => false
+  # Errors: Description can't be blank, Performed at cannot be in the future,
+  #          Equipment must exist
+
+================================================================================
+                            TASK 2: SEED DATA
+================================================================================
+
+Run seeds:
+  bin/rails db:seed
+
+Verify in console:
+  > Category.count           # => 4
+  > Equipment.count          # => 8
+  > MaintenanceRecord.count  # => 5
+
+================================================================================
+                          TASK 3: CATEGORY CRUD
+================================================================================
+
+--- 1. LIST all categories (ordered by name) ---
+
+  curl -s http://localhost:3000/categories | python3 -m json.tool
+
+  RESPONSE 200:
+  [
+    {
+      "id": 1,
+      "name": "Computing",
+      "created_at": "...",
+      "updated_at": "..."
+    },
+    {
+      "id": 2,
+      "name": "Electronics",
+      "created_at": "...",
+      "updated_at": "..."
+    },
+    {
+      "id": 3,
+      "name": "Networking",
+      "created_at": "...",
+      "updated_at": "..."
+    },
+    {
+      "id": 4,
+      "name": "Optics",
+      "created_at": "...",
+      "updated_at": "..."
+    }
+  ]
+
+--- 2. SHOW one category (includes equipment count) ---
+
+  curl -s http://localhost:3000/categories/1 | python3 -m json.tool
+
+  RESPONSE 200:
+  {
+    "id": 1,
+    "name": "Computing",
+    "created_at": "...",
+    "updated_at": "...",
+    "equipment_count": 2
+  }
+
+--- 3. CREATE a category ---
+
+  curl -s -X POST http://localhost:3000/categories \
+    -H "Content-Type: application/json" \
+    -d '{"category": {"name": "Audio"}}' | python3 -m json.tool
+
+  RESPONSE 201:
+  {
+    "id": 5,
+    "name": "Audio",
+    "created_at": "...",
+    "updated_at": "..."
+  }
+
+--- 4. CREATE with validation error (name too short) ---
+
+  curl -s -X POST http://localhost:3000/categories \
+    -H "Content-Type: application/json" \
+    -d '{"category": {"name": "AB"}}' | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Name is too short (minimum is 3 characters)"]
+  }
+
+--- 5. UPDATE a category ---
+
+  curl -s -X PATCH http://localhost:3000/categories/5 \
+    -H "Content-Type: application/json" \
+    -d '{"category": {"name": "Audio Equipment"}}' | python3 -m json.tool
+
+  RESPONSE 200:
+  {
+    "id": 5,
+    "name": "Audio Equipment",
+    "created_at": "...",
+    "updated_at": "..."
+  }
+
+--- 6. DELETE a category (no equipment) ---
+
+  curl -s -X DELETE http://localhost:3000/categories/5 -w "\nHTTP Status: %{http_code}\n"
+
+  RESPONSE 204:
+  (empty body)
+  HTTP Status: 204
+
+--- 7. DELETE a category WITH equipment ---
+
+  curl -s -X DELETE http://localhost:3000/categories/1 | python3 -m json.tool
+
+  RESPONSE 409:
+  {
+    "error": "Cannot delete category. 2 equipment items still belong to it."
+  }
+
+================================================================================
+                       TASK 4: EQUIPMENT CRUD WITH FILTERING
+================================================================================
+
+--- 1. LIST all equipment (ordered by name, includes category name) ---
+
+  curl -s http://localhost:3000/equipment | python3 -m json.tool
+
+  RESPONSE 200:
+  [
+    {
+      "id": 5,
+      "name": "Arduino Uno Kit",
+      "serial_number": "ARD-001",
+      "status": "available",
+      "created_at": "...",
+      "updated_at": "...",
+      "category": {
+        "name": "Electronics"
+      }
+    },
+    ... (8 items total)
+  ]
+
+--- 2. FILTER by status ---
+
+  curl -s "http://localhost:3000/equipment?status=maintenance" | python3 -m json.tool
+
+  RESPONSE 200:
+  [
+    {
+      "id": 4,
+      "name": "Optical Microscope",
+      "serial_number": "MIC-002",
+      "status": "maintenance",
+      "created_at": "...",
+      "updated_at": "...",
+      "category": {
+        "name": "Optics"
+      }
+    },
+    {
+      "id": 8,
+      "name": "Netgear Switch",
+      "serial_number": "SWI-001",
+      "status": "maintenance",
+      "created_at": "...",
+      "updated_at": "...",
+      "category": {
+        "name": "Networking"
+      }
+    }
+  ]
+
+--- 3. SHOW one equipment (includes category and maintenance records) ---
+
+  curl -s http://localhost:3000/equipment/4 | python3 -m json.tool
+
+  RESPONSE 200:
+  {
+    "id": 4,
+    "name": "Optical Microscope",
+    "serial_number": "MIC-002",
+    "status": "maintenance",
+    "created_at": "...",
+    "updated_at": "...",
+    "category": {
+      "name": "Optics"
+    },
+    "maintenance_records": [
+      {
+        "id": 2,
+        "description": "Replaced eyepiece and adjusted focus mechanism",
+        "performed_at": "2026-01-20T14:00:00.000Z",
+        "equipment_id": 4,
+        "created_at": "...",
+        "updated_at": "..."
+      },
+      {
+        "id": 1,
+        "description": "Lens cleaning and calibration",
+        "performed_at": "2025-12-15T10:30:00.000Z",
+        "equipment_id": 4,
+        "created_at": "...",
+        "updated_at": "..."
+      }
+    ]
+  }
+
+--- 4. CREATE equipment ---
+
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{
+      "equipment": {
+        "name": "Test Oscilloscope",
+        "serial_number": "OSC-001",
+        "status": "available",
+        "category_id": 4
+      }
+    }' | python3 -m json.tool
+
+  RESPONSE 201:
+  {
+    "id": 9,
+    "name": "Test Oscilloscope",
+    "serial_number": "OSC-001",
+    "status": "available",
+    "created_at": "...",
+    "updated_at": "...",
+    "category": {
+      "name": "Optics"
+    }
+  }
+
+--- 5. UPDATE equipment ---
+
+  curl -s -X PATCH http://localhost:3000/equipment/9 \
+    -H "Content-Type: application/json" \
+    -d '{
+      "equipment": {
+        "status": "in_use"
+      }
+    }' | python3 -m json.tool
+
+  RESPONSE 200:
+  {
+    "id": 9,
+    "name": "Test Oscilloscope",
+    "serial_number": "OSC-001",
+    "status": "in_use",
+    "created_at": "...",
+    "updated_at": "...",
+    "category": {
+      "name": "Optics"
+    }
+  }
+
+--- 6. DELETE equipment (cascades maintenance records) ---
+
+  curl -s -X DELETE http://localhost:3000/equipment/9 -w "\nHTTP Status: %{http_code}\n"
+
+  RESPONSE 204:
+  (empty body)
+  HTTP Status: 204
+
+================================================================================
+                   TASK 5: MAINTENANCE RECORD CRUD WITH FILTERING
+================================================================================
+
+--- 1. LIST all maintenance records (ordered by performed_at desc, includes equipment name) ---
+
+  curl -s http://localhost:3000/maintenance_records | python3 -m json.tool
+
+  RESPONSE 200:
+  [
+    {
+      "id": 5,
+      "description": "SD card replacement and heat sink installation",
+      "performed_at": "2026-04-01T16:30:00.000Z",
+      "created_at": "...",
+      "updated_at": "...",
+      "equipment": {
+        "name": "Raspberry Pi 4"
+      }
+    },
+    ... (5 records total, ordered newest first)
+  ]
+
+--- 2. FILTER by equipment_id ---
+
+  curl -s "http://localhost:3000/maintenance_records?equipment_id=4" | python3 -m json.tool
+
+  RESPONSE 200:
+  [
+    {
+      "id": 2,
+      "description": "Replaced eyepiece and adjusted focus mechanism",
+      "performed_at": "2026-01-20T14:00:00.000Z",
+      "created_at": "...",
+      "updated_at": "...",
+      "equipment": {
+        "name": "Optical Microscope"
+      }
+    },
+    {
+      "id": 1,
+      "description": "Lens cleaning and calibration",
+      "performed_at": "2025-12-15T10:30:00.000Z",
+      "created_at": "...",
+      "updated_at": "...",
+      "equipment": {
+        "name": "Optical Microscope"
+      }
+    }
+  ]
+
+--- 3. SHOW one maintenance record ---
+
+  curl -s http://localhost:3000/maintenance_records/1 | python3 -m json.tool
+
+  RESPONSE 200:
+  {
+    "id": 1,
+    "description": "Lens cleaning and calibration",
+    "performed_at": "2025-12-15T10:30:00.000Z",
+    "created_at": "...",
+    "updated_at": "...",
+    "equipment": {
+      "name": "Optical Microscope"
+    }
+  }
+
+--- 4. CREATE maintenance record ---
+
+  curl -s -X POST http://localhost:3000/maintenance_records \
+    -H "Content-Type: application/json" \
+    -d '{
+      "maintenance_record": {
+        "description": "General cleaning and inspection",
+        "performed_at": "2026-05-15T10:00:00",
+        "equipment_id": 1
+      }
+    }' | python3 -m json.tool
+
+  RESPONSE 201:
+  {
+    "id": 6,
+    "description": "General cleaning and inspection",
+    "performed_at": "2026-05-15T10:00:00.000Z",
+    "created_at": "...",
+    "updated_at": "...",
+    "equipment": {
+      "name": "ThinkPad X1"
+    }
+  }
+
+--- 5. UPDATE maintenance record ---
+
+  curl -s -X PATCH http://localhost:3000/maintenance_records/6 \
+    -H "Content-Type: application/json" \
+    -d '{
+      "maintenance_record": {
+        "description": "General cleaning and detailed inspection"
+      }
+    }' | python3 -m json.tool
+
+  RESPONSE 200:
+  {
+    "id": 6,
+    "description": "General cleaning and detailed inspection",
+    "performed_at": "2026-05-15T10:00:00.000Z",
+    "created_at": "...",
+    "updated_at": "...",
+    "equipment": {
+      "name": "ThinkPad X1"
+    }
+  }
+
+--- 6. DELETE maintenance record ---
+
+  curl -s -X DELETE http://localhost:3000/maintenance_records/6 -w "\nHTTP Status: %{http_code}\n"
+
+  RESPONSE 204:
+  (empty body)
+  HTTP Status: 204
+
+================================================================================
+                           TASK 6: BUSINESS RULES
+================================================================================
+
+Rule 1: Serial number format (XXX-NNN)
+
+--- VALID serials (these work) ---
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "Test Device", "serial_number": "LAP-001", "status": "available", "category_id": 1}}'
+  RESPONSE 422 (duplicate): {"errors":["Serial number has already been taken"]}
+
+  # Unique valid serials would return 201
+
+--- INVALID serials (these all fail with 422) ---
+
+  # lowercase letters
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "Test Device", "serial_number": "lap-001", "status": "available", "category_id": 1}}'
+  RESPONSE 422: {"errors":["Serial number must be in format XXX-NNN (e.g., LAP-001)"]}
+
+  # missing dash
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "Test Device", "serial_number": "LAP01", "status": "available", "category_id": 1}}'
+  RESPONSE 422: {"errors":["Serial number must be in format XXX-NNN (e.g., LAP-001)"]}
+
+  # only 1 digit
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "Test Device", "serial_number": "LAP-1", "status": "available", "category_id": 1}}'
+  RESPONSE 422: {"errors":["Serial number must be in format XXX-NNN (e.g., LAP-001)"]}
+
+  # only 2 letters
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "Test Device", "serial_number": "LP-001", "status": "available", "category_id": 1}}'
+  RESPONSE 422: {"errors":["Serial number must be in format XXX-NNN (e.g., LAP-001)"]}
+
+Rule 2: Maintenance date cannot be in the future
+
+  curl -s -X POST http://localhost:3000/maintenance_records \
+    -H "Content-Type: application/json" \
+    -d '{
+      "maintenance_record": {
+        "description": "Future repair",
+        "performed_at": "2030-01-01T00:00:00",
+        "equipment_id": 1
+      }
+    }' | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Performed at cannot be in the future"]
+  }
+
+Rule 3: Category name minimum length
+
+  curl -s -X POST http://localhost:3000/categories \
+    -H "Content-Type: application/json" \
+    -d '{"category": {"name": "AB"}}' | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Name is too short (minimum is 3 characters)"]
+  }
+
+  curl -s -X POST http://localhost:3000/categories \
+    -H "Content-Type: application/json" \
+    -d '{"category": {"name": ""}}' | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Name can't be blank", "Name is too short (minimum is 3 characters)"]
+  }
+
+Rule 4: Equipment name must be real (at least 3 chars + contain a letter)
+
+  # Too short
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "AB", "serial_number": "XYZ-999", "status": "available", "category_id": 1}}'
+  RESPONSE 422: {"errors":["Name is too short (minimum is 3 characters)"]}
+
+  # Only numbers
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "123", "serial_number": "XYZ-998", "status": "available", "category_id": 1}}'
+  RESPONSE 422: {"errors":["Name must contain at least one letter"]}
+
+  # Only special characters
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "!!!", "serial_number": "XYZ-997", "status": "available", "category_id": 1}}'
+  RESPONSE 422: {"errors":["Name must contain at least one letter"]}
+
+  # Only dashes
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "--", "serial_number": "XYZ-996", "status": "available", "category_id": 1}}'
+  RESPONSE 422: {"errors":["Name is too short (minimum is 3 characters)"]}
+
+================================================================================
+                            TASK 7: EDGE CASES
+================================================================================
+
+Edge Case 1: Create equipment with non-existent category_id
+
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "Test Device", "serial_number": "TST-001", "status": "available", "category_id": 999}}' \
+    | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Category must exist"]
+  }
+
+Edge Case 2: Create equipment with duplicate serial number
+
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "Test Device", "serial_number": "LAP-001", "status": "available", "category_id": 1}}' \
+    | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Serial number has already been taken"]
+  }
+
+Edge Case 3: Create equipment with invalid status
+
+  curl -s -X POST http://localhost:3000/equipment \
+    -H "Content-Type: application/json" \
+    -d '{"equipment": {"name": "Test Device", "serial_number": "TST-002", "status": "broken", "category_id": 1}}' \
+    | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Status broken is not a valid status"]
+  }
+
+Edge Case 4: Create category with duplicate name
+
+  curl -s -X POST http://localhost:3000/categories \
+    -H "Content-Type: application/json" \
+    -d '{"category": {"name": "Computing"}}' | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Name has already been taken"]
+  }
+
+Edge Case 5: Create maintenance record with non-existent equipment_id
+
+  curl -s -X POST http://localhost:3000/maintenance_records \
+    -H "Content-Type: application/json" \
+    -d '{
+      "maintenance_record": {
+        "description": "Test maintenance",
+        "performed_at": "2026-01-01T00:00:00",
+        "equipment_id": 999
+      }
+    }' | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Equipment must exist"]
+  }
+
+Edge Case 6: DELETE category when equipment belongs to it
+
+  curl -s -X DELETE http://localhost:3000/categories/1 | python3 -m json.tool
+
+  RESPONSE 409:
+  {
+    "error": "Cannot delete category. 2 equipment items still belong to it."
+  }
+
+Edge Case 7: GET non-existent category
+
+  curl -s http://localhost:3000/categories/999 | python3 -m json.tool
+
+  RESPONSE 404:
+  {
+    "error": "Category not found"
+  }
+
+Edge Case 8: GET non-existent equipment
+
+  curl -s http://localhost:3000/equipment/999 | python3 -m json.tool
+
+  RESPONSE 404:
+  {
+    "error": "Equipment not found"
+  }
+
+Edge Case 9: PATCH non-existent category
+
+  curl -s -X PATCH http://localhost:3000/categories/999 \
+    -H "Content-Type: application/json" \
+    -d '{"category": {"name": "Something"}}' | python3 -m json.tool
+
+  RESPONSE 404:
+  {
+    "error": "Category not found"
+  }
+
+Edge Case 10: POST maintenance record with future performed_at
+
+  curl -s -X POST http://localhost:3000/maintenance_records \
+    -H "Content-Type: application/json" \
+    -d '{
+      "maintenance_record": {
+        "description": "Future maintenance",
+        "performed_at": "2030-12-31T23:59:59",
+        "equipment_id": 1
+      }
+    }' | python3 -m json.tool
+
+  RESPONSE 422:
+  {
+    "errors": ["Performed at cannot be in the future"]
+  }
+
+================================================================================
+                              END OF CURL TESTS
+================================================================================
